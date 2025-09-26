@@ -1,19 +1,114 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.Pool;
 
-public class ObjectPooler : Singleton<ObjectPooler>
+public class ObjectPooler : MonoBehaviour
 {
 
+    public UnityEvent objectPoolerReady;
 
-    protected override void OnAwake()
+    #region Singleton
+    private static ObjectPooler _instance;
+    public static ObjectPooler Instance
     {
-        
+        get //making sure that an instance always exists
+        {
+            if (_instance == null)
+            {
+                _instance = FindObjectOfType<ObjectPooler>();
+            }
+            if (_instance == null)
+            {
+                GameObject go = new GameObject("ObjectPooler");
+                _instance = go.AddComponent<ObjectPooler>();
+            }
+            return _instance;
+        }
     }
+    #endregion
+
+    private void Awake()
+    {
+        if (_instance != null && _instance != this)
+        {
+            Destroy(this.gameObject);
+        }
+        else
+        {
+            _instance = this;
+        }
+    }
+
+    [SerializeField] private List<Pool> pools;
+    private Dictionary<PooledObjectType, Queue<GameObject>> poolDictionary;
 
     // Start is called before the first frame update
     void Start()
     {
-        
+        poolDictionary = new Dictionary<PooledObjectType, Queue<GameObject>>();
+
+        foreach (Pool pool in pools)
+        {
+            Queue<GameObject> objectPool = new Queue<GameObject>(); //creates a queue full of objects
+
+            for (int i = 0; i < pool.size; i++) //adds all objects wanted to the queue, in an inactive state
+            {
+                GameObject obj = Instantiate(pool.prefab);
+                obj.SetActive(false);
+                objectPool.Enqueue(obj);
+            }
+
+            poolDictionary.Add(pool.tag, objectPool); //adds the pool to the dictionary
+        }
+
+        objectPoolerReady.Invoke();
+    }
+
+    public GameObject SpawnFromPool(PooledObjectType tag, Vector2 position, Quaternion rotation)
+    {
+        if (!poolDictionary.ContainsKey(tag))
+        {
+            Debug.LogWarning("Pool with tag " + tag + " doesn't exist.");
+            return null;
+        }
+
+        GameObject objectToSpawn = poolDictionary[tag].Dequeue();
+
+        objectToSpawn.SetActive(true);
+        objectToSpawn.transform.position = position;
+        objectToSpawn.transform.rotation = rotation;
+
+        IPooledObject pooledObj = objectToSpawn.GetComponent<IPooledObject>();
+
+        if (pooledObj != null)
+        {
+            pooledObj.OnObjectSpawn();
+        }
+
+        poolDictionary[tag].Enqueue(objectToSpawn);
+
+        return objectToSpawn;
     }
 }
+
+[System.Serializable]
+public struct Pool
+{
+    public PooledObjectType tag;
+    public GameObject prefab;
+    public int size;
+}
+
+public enum PooledObjectType
+{ 
+    Projectile,
+    Object
+}
+
+public interface IPooledObject
+{
+    void OnObjectSpawn();
+}
+
